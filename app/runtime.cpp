@@ -9,6 +9,7 @@
 #include "vision.hpp"
 #include "types.hpp"
 #include "servo_control.hpp"
+#include "actions.hpp"
 
 #include <cstdint>
 
@@ -30,6 +31,9 @@ msg::subscriber<imu::attitude::state> attitude_sub;
 
 Remote remote{};
 Mission mission{};
+Actions actions{};
+
+volatile uint8_t debug_action = 0;
 
 vision::Error vision_error{};
 
@@ -50,10 +54,9 @@ void run(ULONG)
 
         remote_input::update(remote);
 
-#if defined(STM32F407xx)
-        const auto jog = remote_input::servo_jog(remote);
-        servo_control::update(jog.target_us, jog.allow_move);
-#endif
+        const auto request = mission.action_request(remote, debug_action);
+        const auto& commands = actions.update(request);
+        servo_control::update(commands);
 
         const bool chassis_ready = chassis_control::poll_feedback();
         const bool drive_allowed = mission.allow_drive(remote, chassis_ready);

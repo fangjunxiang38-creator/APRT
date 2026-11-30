@@ -20,5 +20,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
         "${_config_dir}/user_config.json"
         "${_config_dir}/../boards/wrapper/h723_mc02/include/config.hpp"
         "${_config_dir}/../boards/wrapper/f407_cboard/include/config.hpp"
+        "${_config_dir}/../boards/cubemx/h723_mc02/h723_mc02.ioc"
+        "${_config_dir}/../boards/cubemx/f407_cboard/f407_cboard.ioc"    
     )
 endif()

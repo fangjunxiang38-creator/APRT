@@ -23,6 +23,8 @@ inline constexpr imu::bmi088_thermal bmi088_thermal{45.0f, 0.059999999999999998f
     300.0f, 0.059999999999999998f, 100.0f, 90.0f};
 inline constexpr bsp::can::config dmimu_can{bsp::can::handle::fdcan1, bsp::can::id_type::standard};
 inline constexpr bsp::can::config chassis_can{bsp::can::handle::none};
+inline constexpr auto servo_timer = bsp::pwm::config{};
+inline constexpr bsp::pwm::channel servo_channels[4]{bsp::pwm::channel::none, bsp::pwm::channel::none, bsp::pwm::channel::none, bsp::pwm::channel::none};
 inline constexpr auto rfid_uart = bsp::peripherals::usart10;
 inline constexpr auto vision_uart = bsp::usart::config{};
 inline constexpr buzzer::config rfid_buzzer{bsp::peripherals::tim12,
@@ -47,11 +49,13 @@ inline constexpr bsp::gpio::config ps2_gpio_pins[4]{{bsp::gpio::port::none, 0}, 
 #define USER_REMOTER_PS2 0
 inline constexpr char ahrs_device[] = "bmi088";
 inline constexpr bool bmi088_heater_enabled = true;
-inline constexpr imu::bmi088_thermal bmi088_thermal{45.0f, 0.5f,
-    0.5f, 0.40000000000000002f, 0.40000000000000002f, 0.40000000000000002f,
+inline constexpr imu::bmi088_thermal bmi088_thermal{45.0f, 0.69999999999999996f,
+    0.69999999999999996f, 0.5f, 0.40000000000000002f, 0.40000000000000002f,
     6000.0f, 6.0f, 60.0f, 900.0f};
 inline constexpr bsp::can::config dmimu_can{bsp::can::handle::can1, bsp::can::id_type::standard};
 inline constexpr bsp::can::config chassis_can{bsp::can::handle::can1};
+inline constexpr auto servo_timer = bsp::peripherals::tim1;
+inline constexpr bsp::pwm::channel servo_channels[4]{bsp::pwm::channel::ch1, bsp::pwm::channel::ch2, bsp::pwm::channel::ch3, bsp::pwm::channel::ch4};
 inline constexpr auto rfid_uart = bsp::peripherals::usart1;
 inline constexpr auto vision_uart = bsp::peripherals::usart6;
 inline constexpr buzzer::config rfid_buzzer{bsp::peripherals::tim4,

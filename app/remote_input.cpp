@@ -42,7 +42,14 @@ void poll(Remote& remote)
         }
     }
 
-    remote = {decoded.lx, decoded.ly, decoded.rx, decoded.ry, buttons, HAL_GetTick(), true};
+    const uint32_t received_ms = HAL_GetTick();
+    if (remote.valid && uint32_t(received_ms - remote.received_ms) > cfg::timeout_ms)
+    {
+        // 本轮由 update() 报告失联，下一次有效轮询再恢复。
+        return;
+    }
+
+    remote = {decoded.lx, decoded.ly, decoded.rx, decoded.ry, buttons, received_ms, true};
 }
 } // namespace
 
@@ -85,24 +92,4 @@ void update(Remote& remote)
     }
 }
 
-ServoJog servo_jog(const Remote& remote)
-{
-    namespace servo_cfg = user_config::robot::servo;
-    constexpr uint16_t l2_mask = 1U << 8;
-    constexpr uint16_t up_mask = 1U << 4;
-    constexpr uint16_t down_mask = 1U << 6;
-    static bool l2_released = false;
-
-    const bool l2 = (remote.buttons & l2_mask) != 0U;
-    const bool up = (remote.buttons & up_mask) != 0U;
-    const bool down = (remote.buttons & down_mask) != 0U;
-
-    if (!remote.valid || !l2)
-    {
-        l2_released = remote.valid;
-    }
-
-    const bool allow_move = remote.valid && l2_released && l2 && (up != down);
-    return {up ? servo_cfg::max_us : servo_cfg::min_us, allow_move};
-}
 } // namespace robot::remote_input

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstddef>
 
 namespace robot
 {
@@ -23,6 +24,22 @@ struct Remote
     uint32_t received_ms = 0;
     bool valid = false;
 };
+
+inline constexpr std::size_t servo_count = 4;
+
+enum class ServoMode : uint8_t
+{
+    hold,
+    move_to
+};
+
+struct ServoCommand
+{
+    ServoMode mode = ServoMode::hold;
+    uint32_t target_us = 0;
+};
+
+using ServoCommands = std::array<ServoCommand, servo_count>;
 
 inline bool fresh(bool valid, uint32_t received_ms, uint32_t now_ms, uint32_t timeout_ms)
 {

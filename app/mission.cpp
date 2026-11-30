@@ -27,4 +27,31 @@ void Mission::disarm_drive()
 {
     r1_released_ = false;
 }
+
+ActionRequest Mission::action_request(const Remote& remote, uint8_t value)
+{
+    if (!remote.valid || !remotes::enabled())
+    {
+        action_input_armed_ = false;
+        return ActionRequest::pause;
+    }
+
+    const auto request = static_cast<ActionRequest>(value);
+    switch (request)
+    {
+        case ActionRequest::pause:
+            action_input_armed_ = true;
+            return ActionRequest::pause;
+
+        case ActionRequest::first_pair:
+        case ActionRequest::second_pair:
+        case ActionRequest::hold_first:
+            return action_input_armed_ ? request : ActionRequest::pause;
+
+        default:
+            action_input_armed_ = false;
+            return ActionRequest::pause;
+    }
+}
+
 } // namespace robot

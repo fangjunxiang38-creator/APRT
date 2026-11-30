@@ -1,5 +1,6 @@
 #include "runtime.hpp"
 
+#include "rfid_service.hpp"
 #include "bmi088.hpp"
 #include "dmimu.hpp"
 #include "bsp_can.hpp"
@@ -55,6 +56,12 @@ extern "C" void app_start()
         return;
     }
 
+    result = rfid::init();
+    if (result != pnxtypes::status::ok)
+    {
+        Error_Handler();
+        return;
+    }
     result = robot::start();
 
     if (result != pnxtypes::status::ok)

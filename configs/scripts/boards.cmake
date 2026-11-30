@@ -20,6 +20,80 @@ function(config_resource out kind key)
     set(${out} "${value}" PARENT_SCOPE)
 endfunction()
 
+function(config_pwm_output key)
+    set(channel_path "${key}_channel")
+    if(ARGC EQUAL 2)
+        set(channel_path "${key}_channels" "${ARGV1}")
+    endif()
+    config_resource(timer pwm "${key}_timer")
+    config_json(timer_name GET boards ${_board} "${key}_timer")
+
+    if(timer_name STREQUAL "none")
+        config_integer(channel 0 0 boards ${_board} ${channel_path})
+        set(channel_cpp "bsp::pwm::channel::none")
+        set(clock_hz 0)
+    else()
+        config_integer(channel 1 4 boards ${_board} ${channel_path})
+
+        string(REGEX MATCH
+            "pwm::config ${timer_name}\\{([0-9]+)U,[^}]+, (0x[0-9A-Fa-f]+)U"
+            timer_decl "${_resources}")
+        if(NOT timer_decl)
+            message(FATAL_ERROR "Cannot read PWM configuration for ${_board}.${timer_name}")
+        endif()
+
+        set(clock_hz "${CMAKE_MATCH_1}")
+        set(channel_mask "${CMAKE_MATCH_2}")
+        math(EXPR available "${channel_mask} & (1 << (${channel} - 1))")
+        if(NOT available)
+            message(FATAL_ERROR "${_board}.${timer_name}: CH${channel} is not configured")
+        endif()
+
+        if((_board STREQUAL "h723_mc02" AND timer_name STREQUAL "tim3") OR
+           (_board STREQUAL "f407_cboard" AND timer_name STREQUAL "tim10" AND _heater_enabled))
+            message(FATAL_ERROR "${key} cannot use the BMI088 heater timer")
+        endif()
+
+        set(channel_cpp "bsp::pwm::channel::ch${channel}")
+    endif()
+
+    set(_${key}_timer "${timer}" PARENT_SCOPE)
+    set(_${key}_channel "${channel_cpp}" PARENT_SCOPE)
+    set(_${key}_timer_name "${timer_name}" PARENT_SCOPE)
+    set(_${key}_clock_hz "${clock_hz}" PARENT_SCOPE)
+endfunction()
+
+function(check_servo_frequency timer_name clock_hz)
+    string(TOUPPER "${timer_name}" timer)
+    set(ioc "${_config_dir}/../boards/cubemx/${_board}/${_board}.ioc")
+
+    # 当前板子的舵机使用向上计数。CubeMX 采用默认模式时会省略此项。
+    file(STRINGS "${ioc}" mode REGEX "^${timer}\\.CounterMode=")
+    if(mode AND NOT mode STREQUAL "${timer}.CounterMode=TIM_COUNTERMODE_UP")
+        message(FATAL_ERROR "${_board}.${timer}: servo requires up-counting PWM")
+    endif()
+
+    # 从 .ioc 读取两个寄存器值。CubeMX 可写成 167，也可写成 168-1。
+    foreach(field IN ITEMS Prescaler Period)
+        file(STRINGS "${ioc}" line REGEX "^${timer}\\.${field}=")
+        if(NOT line AND field STREQUAL "Prescaler")
+            set(Prescaler 0)
+        elseif(line MATCHES "^[^=]+=([0-9]+([ ]*-[ ]*1)?)$")
+            math(EXPR ${field} "${CMAKE_MATCH_1}")
+        else()
+            message(FATAL_ERROR "${_board}.${timer}: cannot read ${field} from ${ioc}")
+        endif()
+    endforeach()
+
+    # 50 Hz × 每个 PWM 周期消耗的定时器时钟数，应等于定时器时钟频率。
+    math(EXPR required_clock "50 * (${Prescaler} + 1) * (${Period} + 1)")
+    if(NOT required_clock EQUAL clock_hz)
+        message(FATAL_ERROR
+            "${_board}.${timer}: servo requires 50 Hz PWM "
+            "(timer clock=${clock_hz} Hz, PSC=${Prescaler}, ARR=${Period})")
+    endif()
+endfunction()
+
 # 两块板都写入生成头；当前 BOARD 的后端选择同时导出给构建系统。
 if(NOT DEFINED BOARD)
     set(BOARD "f407_cboard")
@@ -72,23 +146,35 @@ foreach(_board IN ITEMS h723_mc02 f407_cboard)
     endforeach()
     config_float(_thermal_max_out 0 999 boards ${_board} bmi088_thermal max_out)
     config_resource(_rfid_uart usart rfid_uart)
-    config_resource(_buzzer_timer pwm buzzer_timer)
-    config_integer(_buzzer_channel 1 4 boards ${_board} buzzer_channel)
-    if(NOT _buzzer_timer STREQUAL "bsp::pwm::config{}")
-        config_json(_timer_name GET boards ${_board} buzzer_timer)
-        string(REGEX MATCH "pwm::config ${_timer_name}\\{[^}]+, (0x[0-9A-Fa-f]+)U" _timer_match "${_resources}")
-        if(NOT _timer_match)
-            message(FATAL_ERROR "Cannot find buzzer timer channel mask")
-        endif()
-        math(EXPR _channel_available "${CMAKE_MATCH_1} & (1 << (${_buzzer_channel} - 1))")
-        if(NOT _channel_available)
-            message(FATAL_ERROR "Buzzer timer channel is not configured in CubeMX")
-        endif()
-        if((_board STREQUAL "h723_mc02" AND _timer_name STREQUAL "tim3") OR
-           (_board STREQUAL "f407_cboard" AND _timer_name STREQUAL "tim10" AND _heater_enabled))
-            message(FATAL_ERROR "Buzzer must not share the BMI088 heater timer")
-        endif()
+    config_pwm_output(buzzer)
+    config_json(_servo_kind TYPE boards ${_board} servo_channels)
+    config_json(_servo_count LENGTH boards ${_board} servo_channels)
+    if(NOT _servo_kind STREQUAL "ARRAY" OR NOT _servo_count EQUAL 4)
+        message(FATAL_ERROR "boards.${_board}.servo_channels: expected four channels")
     endif()
+
+    set(_servo_channels "")
+    foreach(_i RANGE 0 3)
+        config_pwm_output(servo ${_i})
+
+        if(NOT _servo_timer_name STREQUAL "none" AND
+           _servo_channel IN_LIST _servo_channels)
+            message(FATAL_ERROR "boards.${_board}.servo_channels: duplicate channel")
+        endif()
+
+        list(APPEND _servo_channels "${_servo_channel}")
+    endforeach()
+    list(JOIN _servo_channels ", " _servo_channels_cpp)
+
+    if(NOT _servo_timer_name STREQUAL "none" AND
+       _servo_timer_name STREQUAL _buzzer_timer_name)
+        message(FATAL_ERROR "Servo and buzzer cannot share ${_board}.${_servo_timer_name}")
+    endif()
+
+    if(NOT _servo_timer_name STREQUAL "none")
+        check_servo_frequency("${_servo_timer_name}" "${_servo_clock_hz}")
+    endif()
+    
     config_resource(_referee_uart usart referee_uart)
     foreach(_remote IN ITEMS dr16 vt03)
         config_bool(_enable_${_remote} boards ${_board} remoter_${_remote}_enabled)
@@ -213,10 +299,12 @@ inline constexpr imu::bmi088_thermal bmi088_thermal{@_thermal_target@, @_thermal
     @_thermal_kp@, @_thermal_ki@, @_thermal_kd@, @_thermal_max_out@};
 inline constexpr bsp::can::config dmimu_can{bsp::can::handle::@_dm_bus@, bsp::can::id_type::standard};
 inline constexpr bsp::can::config chassis_can{bsp::can::handle::@_chassis_bus@};
+inline constexpr auto servo_timer = @_servo_timer@;
+inline constexpr bsp::pwm::channel servo_channels[4]{@_servo_channels_cpp@};
 inline constexpr auto rfid_uart = @_rfid_uart@;
 inline constexpr auto vision_uart = @_vision_uart@;
 inline constexpr buzzer::config rfid_buzzer{@_buzzer_timer@,
-    bsp::pwm::channel::ch@_buzzer_channel@, @_rfid_buzzer_period_us@,
+    @_buzzer_channel@, @_rfid_buzzer_period_us@,
     @_rfid_buzzer_on_ms@, @_rfid_buzzer_gap_ms@};
 inline constexpr auto referee_uart = @_referee_uart@;
 inline constexpr bool remoter_dr16_enabled = @_enable_dr16@;
